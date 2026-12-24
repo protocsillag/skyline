@@ -31,8 +31,8 @@ export class Damage {
     this.repair();
   }
   repair() {
-    this.open = {}; this.car.atlas.uGone.value.fill(0); for (const w of this.car.wheels) w.hub.visible = true;
-    this.hp = 100; this.zone = { front: 0, rear: 0, left: 0, right: 0 }; const g = this.car.body.geometry, A = g.attributes; A.position.array.set(A.rest.array); A.normal.array.set(A.restN.array); A.dmg.array.fill(0); A.position.needsUpdate = A.normal.needsUpdate = A.dmg.needsUpdate = true;
+    this.queue = []; this.open = {}; this.car.atlas.uGone.value.fill(0); for (const w of this.car.wheels) w.hub.visible = true;
+    this.hp = 100; this.zone = { front: 0, rear: 0, left: 0, right: 0 }; const g = this.car.body.geometry, A = g.attributes; A.position.array.set(A.rest.array); A.normal.array.set(A.restN.array); A.dmg.array.fill(0); for (const e of [A.position, A.normal, A.dmg]) { e.addUpdateRange(0, e.array.length); e.needsUpdate = true; }
     for (const s of this.soft) { s.g.attributes.position.array.set(s.rest); s.g.attributes.position.needsUpdate = true; } for (const l of this.loose) this.scene.remove(l.o); this.loose = []; for (const k in this.parts) { const m = this.parts[k]; this.home[k].add(m); m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.visible = true; } for (const k in HANG) { const h = this.hinge[k], m = this.car.panels[k], c = HANG[k].at; h.add(m); m.position.set(-c[0], -c[1], -c[2]); h.position.set(...c); h.rotation.set(0, 0, 0); h.visible = false; for (const r of this.riders[k] || []) { this.car.chassis.add(r); r.visible = true; } } this.gone = {}; this.cracks = 0; for (const c of this.car.atlas.uCrack.value) c.set(0, 0, 0, 0);
   }
   /** Contact at car-local (lx, lz) with closing speed v. Returns the health lost. */
@@ -50,12 +50,22 @@ export class Damage {
     if (k === 'bumperF') this.drop(P, 'lip'); if (k === 'boot') this.drop(P, 'wing'); let sg = 1; if (d.side && lz > 0) { sg = -1; h.position.z = -d.at[2]; m.position.z = d.at[2]; } // the struck corner lets go
     this.open[k] = { h, ax: d.ax, a: 0, v: Math.sign(d.a) * sg * 2.5, to: d.a * sg };
   }
+  /** One crash is dozens of tiny contacts: gather them, and bend the metal once per frame. */
   dent(hx, hy, hz, n, depth, spread, end) {
+    const o = this.queue.find(q => q.end === end && q.n[0] === n[0] && q.n[1] === n[1] && Math.abs(q.hx - hx) + Math.abs(q.hz - hz) < .7); if (o) { o.depth = Math.min(.36, Math.max(o.depth, depth) + .3 * Math.min(o.depth, depth)); return; } this.queue.push({ hx, hy, hz, n, depth, spread, end });
+  }
+  bend({ hx, hy, hz, n, depth, spread, end }) {
     const wt = (x, y, z) => { const dn = end ? Math.abs(x - hx) : Math.abs(z - hz), dt = end ? Math.abs(z - hz) : Math.abs(x - hx), q = 1 - Math.sqrt((dt / spread) ** 2 + ((y - hy) / .72) ** 2 + (dn / (end ? .85 : .5)) ** 2); return q > 0 ? Math.pow(q, .8) : 0; };
     const push = (p, r, i, w) => { const x = r[i], y = r[i + 1], z = r[i + 2], k = depth * w * (.72 + .30 * Math.sin(x * 9 + z * 13 + hx * 5) * Math.sin(y * 17 + z * 7 + hz * 9) + .16 * Math.sin(z * 31 + y * 23)); p[i] = x + clamp(p[i] - x + n[0] * k + (end ? 0 : .25 * k * Math.sin(y * 21)), -.46, .46); p[i + 2] = z + clamp(p[i + 2] - z + n[1] * k + (end ? .22 * k * Math.sin(y * 19 + x * 8) : 0), -.24, .24); p[i + 1] = y + clamp(p[i + 1] - y + (end && y > .72 ? k * .55 * Math.sin((Math.abs(x) - 1.0) * 3.6) : -k * .10), -.12, .20); };
-    const g = this.car.body.geometry, A = g.attributes, p = A.position.array, r = A.rest.array, d = A.dmg.array; for (let i = 0, j = 0; i < r.length; i += 3, j++) { const w = wt(r[i], r[i + 1], r[i + 2]); if (w > 0) { push(p, r, i, w); d[j] = Math.min(1, d[j] + w * (.25 + depth * 3.6)); } }
-    g.computeVertexNormals(); const N = A.normal.array, R = A.restN.array; for (let i = 0; i < r.length; i += 3) { const m = Math.hypot(p[i] - r[i], p[i + 1] - r[i + 1], p[i + 2] - r[i + 2]), t = clamp(m / .025, 0, 1); let a = R[i] + (N[i] - R[i]) * t, b = R[i + 1] + (N[i + 1] - R[i + 1]) * t, c = R[i + 2] + (N[i + 2] - R[i + 2]) * t; const l = Math.hypot(a, b, c) || 1; N[i] = a / l; N[i + 1] = b / l; N[i + 2] = c / l; }
-    A.position.needsUpdate = A.normal.needsUpdate = A.dmg.needsUpdate = true; for (const s of this.soft) { const q = s.g.attributes.position.array; for (let i = 0; i < q.length; i += 3) { const w = wt(s.rest[i], s.rest[i + 1], s.rest[i + 2]); if (w > 0) { push(q, s.rest, i, w); if (s.low) q[i + 1] = Math.min(q[i + 1], s.rest[i + 1] - w * depth * .3); } } s.g.attributes.position.needsUpdate = true; }
+    // only the struck part of the shell is worked on: its vertices, then the normals of the triangles touching them
+    const g = this.car.body.geometry, A = g.attributes, p = A.position.array, r = A.rest.array, d = A.dmg.array, N = A.normal.array, R = A.restN.array, I = g.index.array, n3 = r.length, mark = this.mark ||= new Uint8Array(n3 / 3), acc = this.acc ||= new Float32Array(n3); let lo = n3, hi = -1;
+    for (let i = 0, j = 0; i < n3; i += 3, j++) { const w = wt(r[i], r[i + 1], r[i + 2]); if (w > 0) { push(p, r, i, w); d[j] = Math.min(1, d[j] + w * (.25 + depth * 3.6)); mark[j] = 1; acc[i] = acc[i + 1] = acc[i + 2] = 0; if (lo === n3) lo = j; hi = j; } else mark[j] = 0; }
+    if (hi >= 0) {
+      for (let t = 0; t < I.length; t += 3) { const a = I[t], b = I[t + 1], c = I[t + 2]; if (!(mark[a] | mark[b] | mark[c])) continue; const a3 = a * 3, b3 = b * 3, c3 = c * 3, ux = p[c3] - p[b3], uy = p[c3 + 1] - p[b3 + 1], uz = p[c3 + 2] - p[b3 + 2], vx = p[a3] - p[b3], vy = p[a3 + 1] - p[b3 + 1], vz = p[a3 + 2] - p[b3 + 2], x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx; acc[a3] += x; acc[a3 + 1] += y; acc[a3 + 2] += z; acc[b3] += x; acc[b3 + 1] += y; acc[b3 + 2] += z; acc[c3] += x; acc[c3 + 1] += y; acc[c3 + 2] += z; }
+      for (let j = lo; j <= hi; j++) { if (!mark[j]) continue; const i = j * 3, q = Math.hypot(acc[i], acc[i + 1], acc[i + 2]) || 1, t = clamp(Math.hypot(p[i] - r[i], p[i + 1] - r[i + 1], p[i + 2] - r[i + 2]) / .025, 0, 1), a = R[i] + (acc[i] / q - R[i]) * t, b = R[i + 1] + (acc[i + 1] / q - R[i + 1]) * t, c = R[i + 2] + (acc[i + 2] / q - R[i + 2]) * t, l = Math.hypot(a, b, c) || 1; N[i] = a / l; N[i + 1] = b / l; N[i + 2] = c / l; }
+      for (const k of ['position', 'normal', 'dmg']) { const e = A[k], z = e.itemSize; e.addUpdateRange(lo * z, (hi - lo + 1) * z); e.needsUpdate = true; }
+    }
+    for (const s of this.soft) { const q = s.g.attributes.position.array; for (let i = 0; i < q.length; i += 3) { const w = wt(s.rest[i], s.rest[i + 1], s.rest[i + 2]); if (w > 0) { push(q, s.rest, i, w); if (s.low) q[i + 1] = Math.min(q[i + 1], s.rest[i + 1] - w * depth * .3); } } s.g.attributes.position.needsUpdate = true; }
   }
   /** Take a part off the car and let it tumble down the road. */
   drop(P, k) {
@@ -70,6 +80,7 @@ export class Damage {
   shards(x, y, z, vx, vz, n, glass) { for (let i = 0; i < n; i++) { const q = this.b[this.k]; this.k = (this.k + 1) % 90; const s = glass && i % 2 ? .012 : .03; Object.assign(q, { t: 0, x, y: y + .3 + Math.random() * .5, z, vx: vx * .5 + (Math.random() - .5) * 7, vy: 1.5 + Math.random() * 4, vz: vz * .5 + (Math.random() - .5) * 7, a: Math.random() * 6, w: 6 + Math.random() * 14, sx: s + Math.random() * s * 3, sy: .012, sz: s + Math.random() * s * 2, g: y }); this.bits.setColorAt(q.i, C.set(['#aab0b6', '#d7ecf5', '#0b57c4', '#151618', '#d7ecf5'][i % 5])); } this.bits.instanceColor.needsUpdate = true; }
   /** @param tame keep the bonnet low enough to see over */
   update(dt, P, tame) {
+    if (this.queue.length) this.bend(this.queue.shift());
     if (P && !(P.dead)) for (const k in this.open) {
       const q = this.open[k], sp = Math.max(0, P.vx * Math.cos(P.yaw) - P.vz * Math.sin(P.yaw)), wind = Math.min(1, sp / 30), n = (Math.random() - .5) * sp * 5; let to = q.to;
       if (k === 'hood') { to += wind * .42; if (sp > 33) { this.drop(P, k); continue; } } else if (k === 'boot') to -= wind * .12; else if (q.ax === 'y') to *= 1 - wind * .72; q.v += ((to - q.a) * 90 - q.v * 7 + n) * dt; q.a += q.v * dt; const s = Math.sign(q.to), top = k === 'hood' ? (tame ? .15 : .75) : q.ax === 'x' ? .16 : .9; if (q.a * s < 0) { q.a = 0; q.v *= -.3; } if (q.a * s > top) { q.a = s * top; q.v *= -.2; } q.h.rotation[q.ax] = q.a;

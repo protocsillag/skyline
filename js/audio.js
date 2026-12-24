@@ -1,19 +1,24 @@
 import { clamp, lerp, rng } from './util.js';
 
 /* Everything you hear is synthesised: no recordings. */
+const RATE = 44100, ENGINE = [[1400, 1.25, .5], [3400, 1.0, .45], [6400, .78, .4]]; // rpm, darkness, roughness
 export class Sound {
   constructor() { this.on = true; this.radio = true; this.ready = false; }
+  /** Work out the engine loops ahead of time, so that starting to drive does not stall. */
+  prepare(only) {
+    const raw = this.raw ||= {}, r = rng(8), n = RATE; if (!raw.noise) { const d = raw.noise = new Float32Array(n * 2); for (let i = 0; i < d.length; i++) d[i] = r() * 2 - 1; }
+    for (const [rpm, bright, rough] of ENGINE) { if (raw[rpm] || (only && only !== rpm)) continue; const d = new Float32Array(n), f0 = rpm / 120; let mx = 0, lp = 0;
+      for (let h = 1; h * f0 < 5200; h++) { const a = (h % 6 === 0 ? 1 : h % 3 === 0 ? .42 : .10 + r() * .12) * Math.pow(h / 6 + .35, -bright), w = 2 * Math.PI * Math.round(h * f0) / n, p = r() * 6.28, k = 2 * Math.cos(w); let y1 = Math.sin(p - w), y2 = Math.sin(p - 2 * w); for (let i = 0; i < n; i++) { const y = k * y1 - y2; y2 = y1; y1 = y; d[i] += a * y; } }
+      for (let i = 0; i < n; i++) { const ph = (i * f0 * 6 / n) % 1; lp += ((r() * 2 - 1) - lp) * .35; d[i] = Math.tanh(d[i] * .55 + lp * rough * Math.exp(-ph * 4)); mx = Math.max(mx, Math.abs(d[i])); } for (let i = 0; i < 200; i++) { const t = i / 200; d[n - 200 + i] = lerp(d[n - 200 + i], d[0], t * t); } for (let i = 0; i < n; i++) d[i] /= mx; raw[rpm] = d; }
+  }
   start() {
     if (this.ready) { this.c.resume?.(); return; } const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; const c = this.c = new AC(); c.resume?.(); this.ready = true;
     const mk = (type, o = {}) => Object.assign(type, o), gain = (v, to) => { const g = c.createGain(); g.gain.value = v; g.connect(to); return g; };
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; this.master = gain(this.on ? .8 : 0, comp); comp.connect(c.destination);
-    const r = rng(8), noise = this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); { const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = r() * 2 - 1; }
-    // straight-six loop: one second at a reference speed, built from half-order harmonics
-    const engine = (rpm, bright, rough) => { const n = c.sampleRate, b = c.createBuffer(1, n, n), d = b.getChannelData(0), f0 = rpm / 120, H = []; for (let h = 1; h * f0 < 5200; h++) { const fire = h % 6 === 0, half = h % 3 === 0, a = (fire ? 1 : half ? .42 : .10 + r() * .12) * Math.pow(h / 6 + .35, -bright); H.push([Math.round(h * f0), a, r() * 6.28]); } let mx = 0;
-      for (const [f, a, p] of H) { const w = 2 * Math.PI * f / n; for (let i = 0; i < n; i++) d[i] += a * Math.sin(w * i + p); } let lp = 0; for (let i = 0; i < n; i++) { const ph = (i * f0 * 6 / n) % 1; lp += ((r() * 2 - 1) - lp) * .35; d[i] = Math.tanh(d[i] * .55 + lp * rough * Math.exp(-ph * 4)); mx = Math.max(mx, Math.abs(d[i])); } for (let i = 0; i < 200; i++) { const t = i / 200; d[n - 200 + i] = lerp(d[n - 200 + i], d[0], t * t); } for (let i = 0; i < n; i++) d[i] /= mx; return b; };
+    const buf = a => { const b = c.createBuffer(1, a.length, RATE); b.copyToChannel(a, 0); return b; }; this.prepare(); const noise = this.noise = buf(this.raw.noise);
     const loop = (buf, to, rate = 1) => { const s = c.createBufferSource(); s.buffer = buf; s.loop = true; s.playbackRate.value = rate; s.connect(to); s.start(); return s; };
     const filt = (t, f, q, to) => { const b = c.createBiquadFilter(); b.type = t; b.frequency.value = f; b.Q.value = q; b.connect(to); return b; };
-    this.eGain = gain(0, this.master); const pk = filt('peaking', 420, .9, this.eGain); pk.gain.value = 5; this.eLP = filt('lowpass', 900, .6, pk); this.E = [[1400, 1.25, .5], [3400, 1.0, .45], [6400, .78, .4]].map(([rpm, b, q]) => { const g = gain(0, this.eLP); return { rpm, g, s: loop(engine(rpm, b, q), g) }; });
+    this.eGain = gain(0, this.master); const pk = filt('peaking', 420, .9, this.eGain); pk.gain.value = 5; this.eLP = filt('lowpass', 900, .6, pk); this.E = ENGINE.map(([rpm]) => { const g = gain(0, this.eLP); return { rpm, g, s: loop(buf(this.raw[rpm]), g) }; });
     this.tG = gain(0, this.master); this.tF = filt('bandpass', 5000, 14, this.tG); loop(noise, this.tF); this.tO = c.createOscillator(); this.tO.type = 'sine'; this.tOG = gain(0, this.master); this.tO.connect(this.tOG); this.tO.start();
     this.sG = gain(0, this.master); this.sF = filt('bandpass', 950, 5, this.sG); this.sF2 = filt('bandpass', 1500, 7, this.sG); loop(noise, this.sF); loop(noise, this.sF2, 1.13);
     this.wG = gain(0, this.master); loop(noise, filt('lowpass', 700, .4, this.wG), .8); this.rG = gain(0, this.master); loop(noise, filt('highpass', 2600, .3, this.rG), .9); this.wetG = gain(0, this.master); loop(noise, filt('bandpass', 3400, .5, this.wetG), 1.1);

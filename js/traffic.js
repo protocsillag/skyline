@@ -46,7 +46,9 @@ export class Traffic {
       const T = this.types; let q = this.r() * T.reduce((a, t) => a + t.weight, 0), ty = 0; while ((q -= T[ty].weight) > 0) ty++; const c = this.make(ty); this.place(c, n, d, s, ln); this.list.push(c); return; }
   }
   fill(px, pz) { this.list = []; for (let i = 0; i < this.max * 3 && this.list.length < this.max; i++) this.spawn(px, pz, true); }
-  setRivals(specs) { for (const r of this.rivals) this.scene.remove(r.car.group); this.rivals = specs.map((s, i) => { this.cars ||= []; const car = this.cars[i] ||= rivalCar(['#c9a10c', '#b3161a', '#5b2a92'][i % 3]); this.scene.add(car.group); const c = { ...this.make(0), rival: s, car, hl: 2.28, hw: .89, m: 1500, iz: 2500, cruise: s.speed, sp: 0, hold: true }; c.goal = null; this.place(c, s.n, s.d, s.s, s.lane); c.sp = 0; this.pose(c); return c; }); }
+  /** Build the rivals' cars ahead of the first race. */
+  rivalCars() { this.cars ||= []; for (let i = 0; i < 3; i++) this.cars[i] ||= rivalCar(['#c9a10c', '#b3161a', '#5b2a92'][i]); return this.cars; }
+  setRivals(specs) { this.rivalCars(); for (const r of this.rivals) this.scene.remove(r.car.group); this.rivals = specs.map((s, i) => { const car = this.cars[i % 3]; this.scene.add(car.group); const c = { ...this.make(0), rival: s, car, hl: 2.28, hw: .89, m: 1500, iz: 2500, cruise: s.speed, sp: 0, hold: true }; c.goal = null; this.place(c, s.n, s.d, s.s, s.lane); c.sp = 0; this.pose(c); return c; }); }
   update(dt, P, hit) {
     this.t += dt; const by = this.by = (this.parked || []).filter(c => { const d = Math.abs(c.x - P.x) + Math.abs(c.z - P.z); if (d > 330 && c.moved) { Object.assign(c, c.home, { moved: false, vx: 0, vz: 0, r: 0, loose: 0 }); } return d < 300; }).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)).slice(0, this.parkMax), all = this.list.concat(this.rivals, by);
     for (const c of all) {
