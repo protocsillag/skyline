@@ -31,12 +31,14 @@ export class Damage {
     this.repair();
   }
   repair() {
+    if (this.fresh) return; this.fresh = true;
     this.queue = []; this.open = {}; this.car.atlas.uGone.value.fill(0); for (const w of this.car.wheels) w.hub.visible = true;
     this.hp = 100; this.zone = { front: 0, rear: 0, left: 0, right: 0 }; const g = this.car.body.geometry, A = g.attributes; A.position.array.set(A.rest.array); A.normal.array.set(A.restN.array); A.dmg.array.fill(0); for (const e of [A.position, A.normal, A.dmg]) { e.addUpdateRange(0, e.array.length); e.needsUpdate = true; }
     for (const s of this.soft) { s.g.attributes.position.array.set(s.rest); s.g.attributes.position.needsUpdate = true; } for (const l of this.loose) this.scene.remove(l.o); this.loose = []; for (const k in this.parts) { const m = this.parts[k]; this.home[k].add(m); m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.visible = true; } for (const k in HANG) { const h = this.hinge[k], m = this.car.panels[k], c = HANG[k].at; h.add(m); m.position.set(-c[0], -c[1], -c[2]); h.position.set(...c); h.rotation.set(0, 0, 0); h.visible = false; for (const r of this.riders[k] || []) { this.car.chassis.add(r); r.visible = true; } } this.gone = {}; this.cracks = 0; for (const c of this.car.atlas.uCrack.value) c.set(0, 0, 0, 0);
   }
   /** Contact at car-local (lx, lz) with closing speed v. Returns the health lost. */
   hit(P, x, z, v, kind) {
+    this.fresh = false;
     const c = Math.cos(P.yaw), s = Math.sin(P.yaw), dx = x - P.x, dz = z - P.z, lx = clamp(dx * c - dz * s, -2.3, 2.3), lz = clamp(dx * s + dz * c, -.9, .9), small = kind !== 'wall' && kind !== 'car' && kind !== 'rail', weight = kind === 'land' ? .25 : kind === 'car' ? .72 : kind === 'rail' ? .8 : small ? .35 : 1, e = Math.max(0, v - 2.2) * (small ? .6 : 1), loss = Math.pow(e, 1.5) * .95 * weight; if (loss < .15) return 0;
     this.hp = Math.max(0, this.hp - Math.min(48, loss * .33)); if (kind === 'land') return loss; const end = Math.abs(lx) / 2.28 > Math.abs(lz) / .89, n = end ? [-Math.sign(lx), 0] : [0, -Math.sign(lz) || 1], side = end ? (lx > 0 ? 'front' : 'rear') : (lz > 0 ? 'right' : 'left'); this.zone[side] += Math.min(.8, loss / 100);
     this.dent(lx, small ? .5 : .56, lz, n, Math.min(.34, .035 + e * .0165), small ? .42 : end ? .95 : .85, end);

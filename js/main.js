@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
@@ -25,7 +25,7 @@ const Q = QS[opt.quality] || QS.medium;
 
 const canvas = $('view'), renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, .12, 2600); camera.layers.enable(1); renderer.info.autoReset = false;
-let dmg, fire, steam, gtao, wreck = 0; let W, P, car, traffic, people, props, sky, composer, bloom, final, reflRT, cubeRT, cube, hemi, sun, spot, rainMesh, sparks, smoke, beacons; const snd = new Sound();
+let shot, dmg, fire, steam, gtao, wreck = 0; let W, P, car, traffic, people, props, sky, composer, bloom, final, reflRT, cubeRT, cube, hemi, sun, spot, rainMesh, sparks, smoke, beacons; const snd = new Sound();
 snd.radio = opt.radio;
 
 /* ---------- sky and mood ---------- */
@@ -54,8 +54,8 @@ function swap(set, back, done) { swapping = swapping.then(async () => { set(); c
 /** Draw everything once behind the loading screen, including what is normally hidden until a crash or a race. */
 async function warm() {
   const cars = traffic.rivalCars(), seen = []; cars.forEach((c, i) => { c.group.position.set(P.x + 4, P.y, P.z + i * 2 - 2); scene.add(c.group); }); await bar(.95); await compile(); await bar(.98);
-  scene.traverse(o => { if (!o.isMesh && !o.isPoints && !o.isLine) { if (o.isGroup && !o.visible) { seen.push([o, o.visible, o.frustumCulled]); o.visible = true; } return; } if (W.chunks.includes(o)) return; seen.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
-  step(1 / 60); draw(); for (const [o, v, f] of seen) { o.visible = v; o.frustumCulled = f; } cars.forEach(c => scene.remove(c.group)); step(1 / 60); draw();
+  scene.traverse(o => { if (!o.isMesh && !o.isPoints && !o.isLine) { if (o.isGroup && !o.visible) { seen.push([o, o.visible, o.frustumCulled]); o.visible = true; } return; } seen.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+  const near = W.chunks; W.chunks = []; step(1 / 60); draw(); W.chunks = near; for (const [o, v, f] of seen) { o.visible = v; o.frustumCulled = f; } cars.forEach(c => scene.remove(c.group)); step(1 / 60); draw();
 }
 function mood() {
   const m = MOODS[opt.time], u = sky.material.uniforms, wet = opt.rain ? 1 : .72; u.top.value.set(m.top); u.mid.value.set(m.mid); u.low.value.set(m.low); u.k.value = opt.time === 'dusk' ? 1 : 0;
@@ -70,12 +70,12 @@ function mirror(y) {
   camera.updateMatrixWorld(); const cw = mv.c.setFromMatrixPosition(camera.matrixWorld); mv.r.extractRotation(camera.matrixWorld); mc.position.set(cw.x, 2 * y - cw.y, cw.z); mv.l.set(0, 0, -1).applyMatrix4(mv.r).add(cw); mv.l.y = 2 * y - mv.l.y; mc.up.set(0, 1, 0).applyMatrix4(mv.r); mc.up.y *= -1; mc.lookAt(mv.l); mc.far = camera.far; mc.updateMatrixWorld(); mc.projectionMatrix.copy(camera.projectionMatrix);
   U.uReflM.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(mc.projectionMatrix).multiply(mc.matrixWorldInverse);
   mv.pl.setFromNormalAndCoplanarPoint(mv.n, mv.t.set(0, y + .02, 0)).applyMatrix4(mc.matrixWorldInverse); mv.cp.set(mv.pl.normal.x, mv.pl.normal.y, mv.pl.normal.z, mv.pl.constant); const e = mc.projectionMatrix.elements; mv.q.set((Math.sign(mv.cp.x) + e[8]) / e[0], (Math.sign(mv.cp.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); mv.cp.multiplyScalar(2 / mv.cp.dot(mv.q)); e[2] = mv.cp.x; e[6] = mv.cp.y; e[10] = mv.cp.z + 1; e[14] = mv.cp.w;
-  U.uReflY.value = y; U.uReflOn.value = 0; renderer.setRenderTarget(reflRT); renderer.clear(); renderer.render(scene, mc); renderer.setRenderTarget(null); U.uReflOn.value = 1;
+  U.uReflY.value = y; U.uReflOn.value = 0; const fine = W.chunks.filter(c => c.visible); fine.forEach(c => c.visible = false); renderer.setRenderTarget(reflRT); renderer.clear(); renderer.render(scene, mc); renderer.setRenderTarget(null); fine.forEach(c => c.visible = true); U.uReflOn.value = 1;
 }
-let face = 0, cubeN = 0;
+let face = 0;
 function liveCube() { // one face of the car's surroundings per frame
-  if (!Q.cube || (cubeN++ % Q.every)) return; cube.position.set(P.x, P.y + 1.1, P.z); cube.updateMatrixWorld(true); if (cube.coordinateSystem !== renderer.coordinateSystem) { cube.coordinateSystem = renderer.coordinateSystem; cube.updateCoordinateSystem(); }
-  const on = U.uReflOn.value, lit = spot.intensity; U.uReflOn.value = spot.intensity = 0; car.group.visible = dmg.bits.visible = false; dmg.loose.forEach(l => l.o.visible = false); cubeRT.texture.generateMipmaps = face === 5; renderer.setRenderTarget(cubeRT, face); renderer.clear(); renderer.render(scene, cube.children[face]); renderer.setRenderTarget(null); car.group.visible = dmg.bits.visible = true; dmg.loose.forEach(l => l.o.visible = true); U.uReflOn.value = on; spot.intensity = lit; face = (face + 1) % 6;
+  cube.position.set(P.x, P.y + 1.1, P.z); cube.updateMatrixWorld(true); if (cube.coordinateSystem !== renderer.coordinateSystem) { cube.coordinateSystem = renderer.coordinateSystem; cube.updateCoordinateSystem(); }
+  const on = U.uReflOn.value, lit = spot.intensity; U.uReflOn.value = spot.intensity = 0; car.group.visible = dmg.bits.visible = false; dmg.loose.forEach(l => l.o.visible = false); const small = [...people.m, ...props.meshes, ...W.chunks].filter(o => o.visible); small.forEach(o => o.visible = false); cubeRT.texture.generateMipmaps = face === 5; renderer.setRenderTarget(cubeRT, face); renderer.clear(); renderer.render(scene, cube.children[face]); renderer.setRenderTarget(null); car.group.visible = dmg.bits.visible = true; dmg.loose.forEach(l => l.o.visible = true); small.forEach(o => o.visible = true); U.uReflOn.value = on; spot.intensity = lit; face = (face + 1) % 6;
 }
 
 /* ---------- effects ---------- */
@@ -106,15 +106,22 @@ async function init() {
   // checkpoint light pillars
   const bg = new THREE.CylinderGeometry(6, 6, 46, 32, 1, true); bg.translate(0, 23, 0); beacons = Array.from({ length: 8 }, () => { const m = new THREE.Mesh(bg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uTime: U.uTime, c: { value: new THREE.Color('#3f8cff') } }, vertexShader: 'varying vec2 u; void main(){u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform float uTime; uniform vec3 c; varying vec2 u; void main(){ float r=smoothstep(.1,.0,abs(fract(u.y*9.-uTime*.7)-.5)); float a=pow(1.-u.y,2.2)*(.38+r*.5)+smoothstep(.02,.0,u.y)*1.6; gl_FragColor=vec4(c*2.2*a,a); }' })); m.visible = false; scene.add(m); return m; });
   // render targets and film look
-  reflRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); U.uRefl.value = reflRT.texture; cubeRT = new THREE.WebGLCubeRenderTarget(Q.cube || 8, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); cube = new THREE.CubeCamera(.4, 900, cubeRT); cube.children.forEach(c => c.layers.enable(1)); U.uCube.value = cubeRT.texture; U.uCubeK.value = Q.cube ? 1 : 0;
-  composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: Q.msaa })); composer.addPass(new RenderPass(scene, camera)); if (Q.ao) { gtao = new GTAOPass(scene, camera, 4, 4); gtao.updateGtaoMaterial({ radius: .9, distanceExponent: 1.4, thickness: 1, scale: 1.25, samples: 12, distanceFallOff: 1, screenSpaceRadius: false }); gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1, rings: 2, samples: 12 }); gtao.blendIntensity = .95; const R = gtao.render.bind(gtao); gtao.render = (...a) => { const h = [...beacons, skid, traffic.beams, traffic.shadows, sky, people.m[4]].filter(o => o.visible); h.forEach(o => o.visible = false); R(...a); h.forEach(o => o.visible = true); }; composer.addPass(gtao); }
+  reflRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); U.uRefl.value = reflRT.texture; cubeRT = new THREE.WebGLCubeRenderTarget(Q.cube || 8, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); cube = new THREE.CubeCamera(.4, 320, cubeRT); cube.children.forEach(c => c.layers.enable(1)); U.uCube.value = cubeRT.texture; U.uCubeK.value = Q.cube ? 1 : 0;
+  // the scene is drawn once into a smoothed target that also keeps its depth; every later step works on plain targets
+  const half = { type: THREE.HalfFloatType }; shot = new THREE.WebGLRenderTarget(4, 4, { ...half, samples: Q.msaa, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) }); composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, half));
+  const copy = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { t: { value: shot.texture } }, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 u; void main(){u=uv; gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'uniform sampler2D t; varying vec2 u; void main(){gl_FragColor=texture2D(t,u);}' })), first = new Pass(); first.needsSwap = false;
+  first.setSize = (w, h) => shot.setSize(w, h); first.render = (r, write, read) => { r.setRenderTarget(shot); r.render(scene, camera); if (!gtao?.enabled) { r.setRenderTarget(read); copy.render(r); } }; composer.addPass(first);
+  if (Q.ao) { // contact shading, worked out at half size from the depth already drawn
+    gtao = new GTAOPass(scene, camera, 4, 4); gtao.setGBuffer(shot.depthTexture); gtao.updateGtaoMaterial({ radius: .9, distanceExponent: 1.4, thickness: 1, scale: 1.25, samples: 12, distanceFallOff: 1, screenSpaceRadius: false }); gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1, rings: 2, samples: 12 }); gtao.blendIntensity = .95;
+    const S = gtao.setSize.bind(gtao), R = gtao.render.bind(gtao), k = opt.quality === 'ultra' ? 1 : .5; gtao.setSize = (w, h) => S(Math.ceil(w * k), Math.ceil(h * k)); gtao.render = (r, write) => R(r, write, shot); composer.addPass(gtao);
+  }
   bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .34, .6, 1.05); composer.addPass(bloom);
   final = new ShaderPass({ uniforms: { tDiffuse: { value: null }, exposure: { value: 1 }, speed: { value: 0 }, uTime: U.uTime }, vertexShader: 'varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `uniform sampler2D tDiffuse; uniform float exposure,speed,uTime; varying vec2 vUv;
       vec3 aces(vec3 v){ mat3 a=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777), b=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602); v=a*v; v=(v*(v+.0245786)-.000090537)/(v*(.983729*v+.4329510)+.238081); return clamp(b*v,0.,1.); }
       void main(){ vec2 d=vUv-vec2(.5,.46); float l=length(d); vec3 c=vec3(0.); float w=0.; for(int i=0;i<6;i++){ float f=float(i)/5.; float k=1.-f*.12; c+=texture2D(tDiffuse,vUv-d*f*speed*.075*smoothstep(.22,.75,l)).rgb*k; w+=k; } c/=w; float ca=.0032*l*l; c.r=mix(c.r,texture2D(tDiffuse,vUv-d*ca).r,.7); c.b=mix(c.b,texture2D(tDiffuse,vUv+d*ca).b,.7);
         c=aces(c*exposure*1.45); c=mix(c*12.92,1.055*pow(max(c,vec3(0.)),vec3(1./2.4))-.055,step(.0031308,c)); c*=1.-.42*smoothstep(.38,.95,l); float g=fract(sin(dot(gl_FragCoord.xy+fract(uTime)*91.,vec2(12.9898,78.233)))*43758.5453); c+=(g-.5)*.018; gl_FragColor=vec4(c,1.); }` }); composer.addPass(final); composer.addPass(new FXAAPass());
-  mood(); size(); addEventListener('resize', size); P.onHit = hit; ui(); traffic.fill(0, 0); menu(); await warm(); await bar(1); prev = performance.now(); document.body.classList.add('ready'); camSnap = true; requestAnimationFrame(loop);
+  mood(); size(); addEventListener('resize', size); P.onHit = hit; ui(); traffic.fill(0, 0); menu(); await warm(); if (!window.__hold) await tune60(); await bar(1); prev = performance.now(); document.body.classList.add('ready'); camSnap = true; requestAnimationFrame(loop);
 }
 let scale = 1, shown = opt.time;
 function size() { const w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio || 1, Q.dpr) * scale; renderer.setPixelRatio(1); renderer.setSize(Math.max(2, w * d | 0), Math.max(2, h * d | 0), false); composer.setPixelRatio(1); composer.setSize(Math.max(2, w * d | 0), Math.max(2, h * d | 0)); reflRT.setSize(Math.max(2, w * d * (Q.refl || .02) | 0), Math.max(2, h * d * (Q.refl || .02) | 0)); camera.aspect = w / h; smoke.m.uniforms.H.value = sparks.m.uniforms.H.value = fire.m.uniforms.H.value = steam.m.uniforms.H.value = h * d; camera.updateProjectionMatrix(); }
@@ -184,13 +191,14 @@ function look(dt, inp) {
 const TQ = new THREE.Quaternion();
 
 /* ---------- one tick of the world ---------- */
-let acc = 0; const IDLE = { throttle: 0, brake: 0, steer: 0, hand: 1 };
+const IDLE = { throttle: 0, brake: 0, steer: 0, hand: 1 };
 function step(dt) {
   if (wreck > 2.5 && state === 'drive') dt *= .4; T += dt; U.uTime.value = T; let inp = input(dt); if (wreck) inp = { throttle: 0, brake: .25, steer: inp.steer * .3, hand: 0 }; if (state !== 'drive' || (G && mode === 'race' && G.cd > 0)) inp = { ...IDLE, throttle: state === 'drive' ? inp.throttle : 0, hand: 1 };
   if (state === 'drive') { if (once.has('cam')) { camMode = (camMode + 1) % 4; store.set('cam', camMode); camSnap = true; say(CAMS[camMode], '', .9); } if (once.has('reset') && !wreck) recover(); if (once.has('radio')) { opt.radio = !snd.radio; snd.setRadio(opt.radio); store.set('radio', opt.radio); say(opt.radio ? 'Radio on' : 'Radio off', '', 1); } if (once.has('pause')) { once.clear(); return pause(true); } } else if (once.has('pause') && state === 'pause') { once.clear(); return pause(false); }
   if (once.has('time')) set('time', opt.time === 'night' ? 'dusk' : 'night'); if (once.has('rain')) set('rain', !opt.rain); once.clear(); snd.horn(state === 'drive' && keys.has('horn'));
   const hold = G && mode === 'race' && G.cd > 0; if (state !== 'pause' && state !== 'over') {
-    acc = Math.min(acc + dt, .1); const h = 1 / 120; while (acc >= h) { acc -= h; const x = P.x, z = P.z, yw = P.yaw; for (let i = 0; i < 4; i++) { P.step(h / 4, inp, opt.rain ? 1 : .25); inp.up = inp.down = false; } if (hold) { P.x = x; P.z = z; P.yaw = yw; P.vx = P.vz = P.r = 0; } P.ground(h); P.collide(); props.hits(P, hit); }
+    const n = Math.max(1, Math.ceil(dt * 120 - .05)), h = dt / n; for (let k = 0; k < n; k++) { // whole steps every frame, so motion never beats against the screen
+      const x = P.x, z = P.z, yw = P.yaw; for (let i = 0; i < 4; i++) { P.step(h / 4, inp, opt.rain ? 1 : .25); inp.up = inp.down = false; } if (hold) { P.x = x; P.z = z; P.yaw = yw; P.vx = P.vz = P.r = 0; } P.ground(h); P.collide(); props.hits(P, hit); }
     traffic.update(dt, P, hit); people.update(dt, P, opt.rain ? 1 : 0); props.update(dt, P, traffic.t); if (state === 'drive') rules(dt); score(dt);
     if (P.x !== P.x || P.z !== P.z) toStart(); W.train.position.x += dt * 21; if (W.train.position.x > 1700) W.train.position.x = -1500;
     fx(dt); burn(dt);
@@ -239,8 +247,36 @@ function ui() {
 }
 
 /* ---------- frame ---------- */
-let prev = 0, slow = 0, cnt = 0, extra = 0;
-function draw() { renderer.info.reset(); for (const c of W.chunks) { const b = c.geometry.boundingSphere; c.visible = Math.hypot(b.center.x - camera.position.x, b.center.z - camera.position.z) < b.radius + 210; } if (Q.shadow) { sun.target.position.set(P.x, 0, P.z); sun.position.set(P.x - 150, 68, P.z + 110); renderer.shadowMap.needsUpdate = true; } if (Q.refl) { let y = 0; if (P.y > 3) y = P.y; mirror(y); } liveCube(); composer.render(); }
-function loop(t) { if (window.__hold) return; requestAnimationFrame(loop); const ms = Math.min(100, t - prev); prev = t; if (ms <= 0) return; step(ms / 1000); draw(); slow += ms; if (++cnt >= 50) { const a = slow / cnt; cnt = slow = 0; const o = scale; if (a > 21 && gtao?.enabled) { if (++extra > 1) { gtao.enabled = false; extra = 0; } } else if (a > 21 && Q.shadow && ++extra > 1) { extra = 0; const q = Q.shadow; swap(() => { Q.shadow = 0; lights(opt.time); }, () => { Q.shadow = q; lights(opt.time); }, () => { Q.shadow = 0; lights(opt.time); }); } else if (a > 24 && !Q.shadow && scale > .55) scale = Math.max(.55, scale * .87); else if (a < 14.5 && scale < 1) scale = Math.min(1, scale * 1.06); if (a > 30 && scale < .62) { Q.cube = 0; Q.traffic = traffic.max = Math.min(traffic.max, 24); } if (o !== scale && !document.hidden) size(); } }
+let prev = 0;
+let odd = 0;
+function draw() {
+  renderer.info.reset(); for (const c of W.chunks) { const b = c.geometry.boundingSphere; c.visible = Math.hypot(b.center.x - camera.position.x, b.center.z - camera.position.z) < b.radius + 210; }
+  // the shadow map and the car's reflections take turns, so that every frame costs about the same
+  if (Q.shadow && (!(odd & 1) || camSnap)) { sun.target.position.set(P.x, 0, P.z); sun.position.set(P.x - 150, 68, P.z + 110); renderer.shadowMap.needsUpdate = true; } if (Q.cube && (odd % Q.every) === (Q.every > 1 ? 1 : 0)) liveCube(); odd++; if (Q.refl) mirror(P.y > 3 ? P.y : 0); composer.render();
+}
+
+/* ---------- keeping it smooth ---------- */
+let tick = 1000 / 60, every = 1, turn = 0;
+/** Behind the loading bar: time real frames, and give up the least visible things first until they fit. */
+async function tune60() {
+  const gl = renderer.getContext(), px = new Uint8Array(4), one = () => { step(1 / 60); draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }, time = () => { one(); const a = []; for (let i = 0; i < 6; i++) { const t = performance.now(); one(); a.push(performance.now() - t); if (a[i] > 120) break; } return a.reduce((x, y) => x + y) / a.length; };
+  const gaps = []; let l = 0; await new Promise(r => { let n = 0; const f = t => { if (l) gaps.push(t - l); l = t; ++n < 16 ? requestAnimationFrame(f) : r(); }; requestAnimationFrame(f); setTimeout(r, 1500); }); gaps.sort((x, y) => x - y); if (gaps.length > 6) tick = clamp(gaps[gaps.length >> 1], 4, 34);
+  const less = [() => { if (gtao) gtao.enabled = false; }, () => { scale = .85; size(); }, () => { Q.refl = Math.min(Q.refl, .33); Q.every = Math.max(Q.every, 4); size(); }, () => { scale = .72; size(); }, async () => { if (Q.shadow) { Q.shadow = 0; lights(opt.time); await compile(); draw(); } }, () => { scale = .6; Q.cube = 0; U.uCubeK.value = 0; size(); }, () => { scale = .5; Q.refl = 0; U.uReflOn.value = 0; size(); }];
+  one(); one(); let ms = time(); const end = performance.now() + 5000; for (const f of less) { if (ms < 11.5 || performance.now() > end) break; await f(); await bar(.985); ms = time(); }
+  // a fast screen shows every second frame when the game cannot fill them all: even pacing beats a higher, uneven rate
+  every = 1; while (tick * every < 15 && ms > tick * every * .7) every++;
+}
+/** Safety net while driving. Only the drawing size changes, a few times at most, and it is undone if it does not help. */
+const pace = { a: [], bad: 0, was: 0, old: 1, off: false };
+function watch(ms) {
+  if (pace.off || ms > 90) return; pace.a.push(ms); if (pace.a.length < 100) return; pace.a.sort((x, y) => x - y); const m = pace.a[50]; pace.a.length = 0;
+  if (pace.was) { if (m > pace.was * .93) { scale = pace.old; size(); pace.off = true; } pace.was = 0; return; }
+  if (m < Math.max(20.5, tick * every * 1.25)) { pace.bad = 0; return; } if (++pace.bad < 2) return; pace.bad = 0; if (scale <= .5) { pace.off = true; return; } pace.was = m; pace.old = scale; scale = Math.max(.5, scale * .82); size();
+}
+function loop(t) {
+  if (window.__hold) return; requestAnimationFrame(loop); if (every > 1 && ++turn % every) return; let ms = Math.min(100, t - prev); prev = t; if (ms <= 0) return;
+  const k = Math.max(1, Math.round(ms / tick)); if (Math.abs(ms - k * tick) < tick * .3) ms = k * tick; // browsers round frame times; the screen does not
+  if (!document.hidden && state !== 'pause') watch(ms); step(ms / 1000); draw();
+}
 window.game = { step, draw, begin, set, keys, get P() { return P; }, get W() { return W; }, get traffic() { return traffic; }, get people() { return people; }, get props() { return props; }, get camera() { return camera; }, get state() { return state; }, get G() { return G; }, get dmg() { return dmg; }, hit, get wreck() { return wreck; }, cam(n) { camMode = n; camSnap = true; }, info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles }), GEARS, renderer, orbit(v) { orbit = v; } };
 init().catch(e => { console.error(e); $('load').textContent = 'The game could not start: ' + e.message; });
