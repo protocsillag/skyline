@@ -7,11 +7,16 @@ import { rng, clamp, smooth, patch, U, Builder, xf } from './util.js';
 const HUB = { x: 0, z: 957, r: 44, h: 8 }, TOP = { x: 40, z: 1432, r: 42, h: 98 }, SEA = -1.6;
 const WEST = [[-20, 962], [-90, 985], [-185, 1000], [-275, 1022], [-316, 1058], [-272, 1090], [-180, 1080], [-85, 1072], [-38, 1106], [-82, 1142], [-175, 1146], [-262, 1160], [-306, 1197], [-262, 1232], [-170, 1222], [-85, 1214], [-40, 1250], [-88, 1286], [-180, 1290], [-268, 1312], [-306, 1366], [-262, 1424], [-180, 1428], [-110, 1408], [-40, 1422], [20, 1432]];
 const EAST = [[60, 1432], [140, 1452], [230, 1436], [312, 1382], [346, 1300], [306, 1226], [222, 1200], [150, 1166], [140, 1104], [196, 1066], [282, 1066], [338, 1022], [304, 966], [214, 944], [120, 962], [20, 957]];
+// flicks added to the straights: from, to (metres along the road) and how far the road swings, right first and then left
+const WEST_S = [[70, 240, 9], [396, 544, 8], [712, 890, 9.5], [1304, 1452, 8]], EAST_S = [[110, 310, 11], [466, 602, 7]];
+const line = pts => { const c = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(p[0], 0, p[1])), false, 'centripetal'); c.arcLengthDivisions = 1600; return c; };
+/** The same road with the flicks worked in. */
+const flick = (pts, list) => { const c = line(pts), len = c.getLength(), n = Math.round(len / 7), P = c.getSpacedPoints(n); return P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(n, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z), s = i / n * len; let q = 0; for (const [s0, s1, A] of list) if (s > s0 && s < s1) { const t = (s - s0) / (s1 - s0) * 6.28319; q = A * Math.sin(t) * (1 - Math.cos(t)) / 1.3; } return [p.x - (b.z - a.z) / l * q, p.z + (b.x - a.x) / l * q]; }); };
 
 /** A road drawn through points: samples with heading, height and distance, and a quick nearest-point lookup. */
 class Path {
   constructor(pts, hw, height, step = 2) {
-    const c = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(p[0], 0, p[1])), false, 'centripetal'); c.arcLengthDivisions = 1600; const len = c.getLength(), n = Math.round(len / step), P = c.getSpacedPoints(n);
+    const c = line(pts), len = c.getLength(), n = Math.round(len / step), P = c.getSpacedPoints(n);
     this.hw = hw; this.len = len; this.S = P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(n, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z), s = i / n * len; return { i, s, x: p.x, z: p.z, tx: (b.x - a.x) / l, tz: (b.z - a.z) / l, a: Math.atan2(a.z - b.z, b.x - a.x), h: height(s, len, p) }; });
     this.S.forEach((p, i) => { const a = this.S[Math.max(0, i - 3)], b = this.S[Math.min(n, i + 3)]; p.k = Math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz) / (b.s - a.s); p.g = (b.h - a.h) / (b.s - a.s); }); // bend (right positive) and slope
     this.grid = new Map(); for (const p of this.S) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const k = this.key(p.x + i * 12, p.z + j * 12); if (!this.grid.has(k)) this.grid.set(k, []); this.grid.get(k).push(p); }
@@ -28,7 +33,7 @@ class Path {
 const climb = (h0, h1) => (s, len) => { len -= 92; s = clamp(s - 46, 0, len); const L = 60, f = s < L ? s * s / (2 * L) : s > len - L ? len - L - (len - s) ** 2 / (2 * L) : s - L / 2; return h0 + (h1 - h0) * f / (len - L); };
 
 export function buildHill({ world, ground, group, light, prop, solid, add, asphalt, reds, chunkAt, Tex, Q }) {
-  const r = rng(77), bridge = new Path([[0, 476], [0, 620], [0, 780], [0, 926]], 7, (s, l, p) => 13 * smooth(486, 672, p.z) - 5 * smooth(752, 912, p.z)), west = new Path(WEST, 5.8, climb(HUB.h, TOP.h)), east = new Path(EAST, 6.5, climb(TOP.h, HUB.h)), roads = [bridge, west, east], discs = [HUB, TOP], island = { x: HUB.x, z: HUB.z, r: 8.5 };
+  const r = rng(77), bridge = new Path([[0, 476], [0, 620], [0, 780], [0, 926]], 7, (s, l, p) => 13 * smooth(486, 672, p.z) - 5 * smooth(752, 912, p.z)), west = new Path(flick(WEST, WEST_S), 6.6, climb(HUB.h, TOP.h)), east = new Path(flick(EAST, EAST_S), 7.4, climb(TOP.h, HUB.h)), roads = [bridge, west, east], discs = [HUB, TOP], island = { x: HUB.x, z: HUB.z, r: 8.5 };
   /** The nearest edge of what can be driven on: d is negative inside, (nx, nz) points back in. */
   const out = (x, z, skip) => {
     let b = null; for (const R of roads) { if (R === skip) continue; const e = R.near(x, z); if (!e) continue; const d = Math.abs(e.lat) - R.hw; if (!b || d < b.d) { const k = e.lat > 0 ? -1 : 1; b = { d, nx: -e.tz * k, nz: e.tx * k, h: e.h, e, road: R }; } }
