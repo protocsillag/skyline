@@ -8,7 +8,7 @@ export const FONT = '"Dela Gothic One","Hiragino Kaku Gothic ProN","Noto Sans JP
 /* Generic, made-up shop words: ramen, karaoke, coffee, bathhouse and so on. */
 export const VERT = ['居酒屋', 'ラーメン', 'カラオケ', '焼肉', '寿司', '喫茶店', '大衆酒場', 'ホテル', '麻雀', '薬局', '古本', '歯科', '占い', '餃子', 'うどん', '焼鳥', '珈琲', '銭湯', '質屋', '花屋', 'ゲーム', '電器', '古着', '写真館', 'スナック', '月光', '夜猫', '星空', '立呑み', '天ぷら', '定食', '雨宿り'];
 export const HORZ = ['ラーメン 月', '居酒屋 夜猫', 'カラオケ 星', 'くすり', '本と珈琲', '焼肉 大将', '寿司 波', 'ゲームセンター', '深夜食堂', '喫茶 雨宿り', 'でんき館', '花と緑', '回転寿司', '古着屋', '洋食 灯', 'コンビニ 24'];
-export const TEXTS = VERT.join('') + HORZ.join('') + '止まれ湾岸線環状線中央出口入口↑↗夜の東都電脳祭新作発売中雨の日も走れ交番';
+export const TEXTS = VERT.join('') + HORZ.join('') + '止まれ湾岸線環状線中央出口入口↑↗夜の東都電脳祭新作発売中雨の日も走れ交番桜峠';
 
 /** Tileable value noise, four independent channels. */
 export function noise(size = 256) {
@@ -39,6 +39,7 @@ export function asphalt(size = 1024) {
 }
 /** A spray of leaves with real gaps between them. */
 export function leafSpray(kind) {
+  if (kind === 'cedar') { const [c, x] = cv(256, 256), r = rng(23), cols = ['#2f4a26', '#3b5a2d', '#25401f', '#4a6a35']; for (let i = 0; i < 520; i++) { const v = Math.sqrt(r()), w = 20 + 105 * Math.sin(Math.min(1, v * 1.15) * 2.7), X = 128 + (r() * 2 - 1) * w, Y = v * 236 + 6; x.strokeStyle = r.pick(cols); x.lineWidth = 3 + r() * 4; x.beginPath(); x.moveTo(X, Y); x.lineTo(X + (X - 128) * .16 + (r() - .5) * 10, Y + 12 + r() * 16); x.stroke(); } return tex(c, { repeat: false }); }
   const [c, x] = cv(256, 256), r = rng(kind === 'ginkgo' ? 21 : 22); const cols = kind === 'ginkgo' ? ['#e0b52c', '#c99a1d', '#efcf52', '#a98a22', '#8f9130'] : ['#f9d6e0', '#f3b9ca', '#fdeef2', '#e99db4'];
   for (let i = 0; i < 120; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * 104, px = 128 + Math.cos(a) * d, py = 128 + Math.sin(a) * d, s = kind === 'ginkgo' ? 10 + r() * 8 : 6 + r() * 6; x.save(); x.translate(px, py); x.rotate(r() * 6.283); x.fillStyle = r.pick(cols); x.beginPath(); if (kind === 'ginkgo') { x.moveTo(0, s * .8); x.quadraticCurveTo(-s * .5, 0, -s, -s * .3); x.quadraticCurveTo(-s * .5, -s, 0, -s * .55); x.quadraticCurveTo(s * .5, -s, s, -s * .3); x.quadraticCurveTo(s * .5, 0, 0, s * .8); } else for (let k = 0; k < 5; k++) { const q = k * 1.2566; x.moveTo(0, 0); x.ellipse(Math.cos(q) * s * .55, Math.sin(q) * s * .55, s * .55, s * .36, q, 0, 7); } x.fill(); x.restore(); }
   const t = tex(c, { repeat: false }); return t;

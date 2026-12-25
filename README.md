@@ -2,6 +2,8 @@
 
 A 3D driving game for the browser. You drive a silver Skyline R34 with blue stripes through an invented night city with a Tokyo mood: wet neon streets, traffic, pedestrians and an elevated loop road. It is inspired by the open city racing of Midtown Madness and plays on a laptop or a phone.
 
+At the end of the central avenue a bridge crosses the bay to a wooded hill: a tight hairpin road up one side, a fast one down the other, a lookout at the top and an open circle for drifting at the bottom.
+
 ## Run it
 
 There is nothing to build or install, but the page has to come from a web server because it uses JavaScript modules. From this folder:
@@ -53,6 +55,7 @@ The menu has Low, Medium, High and Ultra. Reload the page after changing it.
 | `js/damage.js` | Dents, loose panels and falling parts |
 | `js/carbody.js` | Shapes and paint of the Skyline and the traffic cars |
 | `js/city.js`, `js/textures.js` | The city and its surfaces |
+| `js/hill.js` | The bridge, the hill and its roads |
 | `js/traffic.js` | Traffic, rivals, pedestrians and street objects |
 | `js/audio.js` | Synthesised sound |
 | `js/util.js` | Shared helpers and shaders |

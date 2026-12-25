@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { rng, clamp, smooth, patch, U, Builder, xf } from './util.js';
 import * as TX from './textures.js';
+import { buildHill } from './hill.js';
 
 /* An invented city with a Tokyo mood: an uneven grid, an elevated loop,
  * a rail viaduct, a scramble crossing, a nightlife quarter and a bay. */
@@ -53,7 +54,7 @@ export async function buildCity(scene, Q, tick) {
   const F = Array.from({ length: 6 }, () => new Tex());
 
   /* baked light */
-  const LS = Q.tex >= 1 ? 2048 : 1024, lc = document.createElement('canvas'); lc.width = lc.height = LS; const lx = lc.getContext('2d'); lx.fillStyle = '#15151b'; lx.fillRect(0, 0, LS, LS); lx.globalCompositeOperation = 'lighter';
+  const LS = Q.tex >= 1 ? 2048 : 1024, lc = document.createElement('canvas'); lc.width = LS; lc.height = LS * 2; const lx = lc.getContext('2d'); lx.fillStyle = '#15151b'; lx.fillRect(0, 0, LS, LS * 2); { const g = lx.createLinearGradient(0, LS * 1.12, 0, LS * 1.24); g.addColorStop(0, '#15151b'); g.addColorStop(1, '#4c587e'); lx.fillStyle = g; lx.fillRect(0, LS * 1.12, LS, LS * .88); } lx.globalCompositeOperation = 'lighter'; // moonlight on the hill across the bay
   const col = new THREE.Color();
   const light = (x, z, rad, c, k = 1) => { col.set(c); const s = LS / SIZE, X = (x + SIZE / 2) * s, Y = (z + SIZE / 2) * s, R = rad * s, g = lx.createRadialGradient(X, Y, 0, X, Y, R), q = col.getHex(THREE.SRGBColorSpace), h = a => `rgba(${q >> 16},${q >> 8 & 255},${q & 255},${a})`; g.addColorStop(0, h(k)); g.addColorStop(.35, h(k * .45)); g.addColorStop(1, h(0)); lx.fillStyle = g; lx.fillRect(X - R, Y - R, R * 2, R * 2); };
 
@@ -233,12 +234,11 @@ export async function buildCity(scene, Q, tick) {
 
   /* ---------- edges, bay and distance ---------- */
   const edge = (x0, z0, x1, z1, st) => lots(x0, z0, x1, z1, st, (R, s) => building(R, 14 + r() * 38, r.int(6), s, .3), 32);
-  slab.flat(-560, -540, 560, -490, KERB, 3.2); slab.flat(-560, -490, -510, 560, KERB, 3.2); slab.flat(510, -490, 560, 560, KERB, 3.2); slab.flat(-510, 482, 510, 494, KERB, 3.2);
+  slab.flat(-560, -540, 560, -490, KERB, 3.2); slab.flat(-560, -490, -510, 560, KERB, 3.2); slab.flat(510, -490, 560, 560, KERB, 3.2); for (const s of [-1, 1]) slab.flat(s < 0 ? -510 : 7.4, 482, s < 0 ? -7.4 : 510, 494, KERB, 3.2); // the bridge leaves through the gap
   edge(-540, -524, 540, -494, [0, 0, 1, 0]); edge(-542, -490, -514, 482, [1, 0, 0, 0]); edge(514, -490, 542, 482, [0, 1, 0, 0]);
-  solid(-560, -500, 560, -493, 99, -9); solid(-520, -500, -513.5, 500, 99, -9); solid(513.5, -500, 520, 500, 99, -9); solid(-520, 493, 520, 499, 99, -9);
-  for (let x = -508; x < 508; x += 4) { B.box(x, .7, 493, .1, 1.15, .1, '#8b9094'); } for (const y of [.75, 1.25]) B.box(0, y, 493, 1020, .06, .06, '#9ba0a4'); B.box(0, -1, 494.3, 1100, 2.3, .6, '#5b5c5a'); for (let x = -490; x < 500; x += 26) { prop('lamp', x, 491.5, Math.PI / 2); world.props.at(-1).glow = world.lamps.length / 3; light(x, 488, 19, '#ffd7a8', .55); world.lamps.push(x, 7.9, 489.4); if (x % 52) prop('tree', x + 13, 489.5, x, { s: .9 }); }
-  const far = new Tex(); for (let i = 0; i < 420; i++) { const a = r() * 6.283, d = 660 + r() * 640; let x = Math.cos(a) * d, z = Math.sin(a) * d; if (z > 480 && z < 1050) z = 1050 + r() * 260; if (Math.abs(x) < 560 && z > -545 && z < 1040) continue; const w = 18 + r() * 30, h = 22 + r() * r() * 170, R = [x - w / 2, z - w / 2, x + w / 2, z + w / 2]; for (let s = 0; s < 4; s++) far.wall(s, R, -2, h, [r.int(8) / 8, r.int(8) / 8, r.int(8) / 8 + w / 26, h / 27], .7); if (h > 80) reds.push(x, h + 1, z); }
-  const br = [-300, 220], bz = 760; for (const x of br) for (const s of [-1, 1]) { B.box(x, 45, bz + s * 9, 5, 96, 4, '#e8eef2', .55); B.box(x, 60 + s * 25, bz, 4, 4, 18, '#e8eef2', .55); reds.push(x, 94, bz + s * 9); } B.box(-40, 28, bz, 1300, 2.6, 20, '#c9d2d8', .22); for (let x = -680; x < 600; x += 13) { const t = x < br[0] ? (x + 680) / 380 : x > br[1] ? (600 - x) / 380 : Math.abs((x - br[0]) / (br[1] - br[0]) * 2 - 1), y = 30 + 60 * t * t; for (const s of [-1, 1]) { B.box(x, y, bz + s * 9, .9, .9, .9, s > 0 ? '#7fd0ff' : '#ffffff', 5); B.box(x, (y + 29) / 2, bz + s * 9, .12, y - 29, .12, '#9fb0ba', .3); } B.box(x, 30.5, bz - 10, .8, .5, .5, '#ffc27a', 5); }
+  solid(-560, -500, 560, -493, 99, -9); solid(-520, -500, -513.5, 500, 99, -9); solid(513.5, -500, 520, 500, 99, -9); solid(-520, 493, -7.5, 499, 99, -9); solid(7.5, 493, 520, 499, 99, -9);
+  for (let x = -508; x < 508; x += 4) if (Math.abs(x) > 8) { B.box(x, .7, 493, .1, 1.15, .1, '#8b9094'); } for (const y of [.75, 1.25]) for (const s of [-1, 1]) B.box(s * 259, y, 493, 502, .06, .06, '#9ba0a4'); for (const s of [-1, 1]) B.box(s * 279, -1, 494.3, 543, 2.3, .6, '#5b5c5a'); for (let x = -490; x < 500; x += 26) { if (Math.abs(x) < 12) continue; prop('lamp', x, 491.5, Math.PI / 2); world.props.at(-1).glow = world.lamps.length / 3; light(x, 488, 19, '#ffd7a8', .55); world.lamps.push(x, 7.9, 489.4); if (x % 52) prop('tree', x + 13, 489.5, x, { s: .9 }); }
+  const far = new Tex(); for (let i = 0; i < 420; i++) { const a = r() * 6.283, d = 660 + r() * 640; let x = Math.cos(a) * d, z = Math.sin(a) * d; if (z > 480 && Math.abs(x) < 700) z = 1790 + r() * 300; else if (z > 480 && z < 1050) z = 1050 + r() * 260; if (Math.abs(x) < 560 && z > -545 && z < 1040) continue; const w = 18 + r() * 30, h = 22 + r() * r() * 170, R = [x - w / 2, z - w / 2, x + w / 2, z + w / 2]; for (let s = 0; s < 4; s++) far.wall(s, R, -2, h, [r.int(8) / 8, r.int(8) / 8, r.int(8) / 8 + w / 26, h / 27], .7); if (h > 80) reds.push(x, h + 1, z); }
 
   /* ---------- traffic cones around a road-works bay ---------- */
   for (const [cx, cz, a] of [[-205, -7.5, 0], [180, 10, 0], [-255 + 18, 60, 1], [330, -132, 0]]) for (let i = 0; i < 9; i++) prop('cone', cx + (a ? 0 : i * 2.4), cz + (a ? i * 2.4 : 0), 0, { y: 0 });
@@ -254,7 +254,7 @@ export async function buildCity(scene, Q, tick) {
   add(grass.build(), patch(new THREE.MeshStandardMaterial({ map: at.map, color: '#5d9a52', roughness: 1 })), ground, 1);
   add(mark.build(), patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { ground: true }), ground, 1);
   add(dec.build(), patch(new THREE.MeshStandardMaterial({ map: TX.decals(), transparent: true, roughness: .7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, depthWrite: false })), ground, 1);
-  const wg = new THREE.PlaneGeometry(3200, 900); wg.rotateX(-Math.PI / 2); wg.translate(0, -1.6, 944); add(wg, patch(new THREE.MeshStandardMaterial({ color: '#0a1220', roughness: .3 }), { water: true }), ground, 1);
+  const wg = new THREE.PlaneGeometry(3600, 2000); wg.rotateX(-Math.PI / 2); wg.translate(0, -1.6, 1494); add(wg, patch(new THREE.MeshStandardMaterial({ color: '#0a1220', roughness: .3 }), { water: true }), ground, 1);
   const fac = TX.facades(Q.tex); await tick(1.1); world.facadeMats = [];
   const fm = f => { const m = new THREE.MeshStandardMaterial({ map: f.map, emissiveMap: f.emissiveMap, emissive: '#ffffff', emissiveIntensity: 1.25, roughness: f.roughness, metalness: f.metalness, vertexColors: true }); m.userData.uniforms = { uRelief: { value: f.relief }, uRough: { value: f.roughness } }; patch(m, { facade: 1 }); world.facadeMats.push(m); return m; };
   fac.forEach((f, i) => add(F[i].build(), fm(f))); add(far.build(), fm(fac[0]));
@@ -267,17 +267,19 @@ export async function buildCity(scene, Q, tick) {
       void main(){ float t=uTime/5.+vId*1.37, n=floor(t)+vId, f=fract(t); float w=smoothstep(.88,1.,f); vec2 z=(vUv-.5)*(1.-.10*f)+.5; vec3 c=mix(ad(n,z), ad(n+1.,z), step(vUv.x, w*1.05-.02));
         vec2 d=abs(fract(vUv*vec2(160.,80.))-.5); float px=fwidth(vUv.x)*160.; c*=mix(smoothstep(.5,.2,max(d.x,d.y))*1.35,1.,clamp(px,0.,1.)); gl_FragColor=vec4(c*1.15,1.); }` }));
   world.propMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .75 }), { glow: true });
+  buildHill({ world, ground, group: G, light, prop, solid, add, asphalt: at, reds, chunkAt, Tex, Q }); await tick(1.12);
   add(B.build(), world.propMat); world.chunks = [...chunks.values()].map(b => { const m = add(b.build(), world.propMat); m.castShadow = false; m.geometry.computeBoundingSphere(); return m; }); add(D.build(), patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8 })));
   const wgeo = new THREE.BufferGeometry(); wgeo.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3)); const wl = new THREE.LineSegments(wgeo, new THREE.LineBasicMaterial({ color: '#0b0c10' })); G.add(wl);
   world.train = new THREE.Mesh(train.build(), world.propMat); world.train.position.set(-900, 7, RAIL + 2); G.add(world.train);
   world.parked = []; for (const [vert, L] of [...XS.map(l => [1, l]), ...ZS.map(l => [0, l])]) { if (L.w !== 28 && L.w !== 30 && L.w !== 20) continue; if (Math.abs(L.p) > 470) continue; const o = L.w / 2 - 1.25, cross = vert ? ZS : XS; for (let k = 0; k < cross.length - 1; k++) { const a = cross[k].p + cross[k].w / 2 + 16, b = cross[k + 1].p - cross[k + 1].w / 2 - 16; for (const sd of [-1, 1]) for (let p = a; p < b; p += 6.4 + r() * 2) if (r() < .42 && !(Math.abs(p) < 72 && !vert) && !(vert && Math.abs(p - RAIL) < 9)) world.parked.push(vert ? { x: L.p + sd * o, z: p, yaw: sd < 0 ? Math.PI / 2 : -Math.PI / 2 } : { x: p, z: L.p + sd * o, yaw: sd < 0 ? 0 : Math.PI }); } }
+  world.parked.push(...world.hillCars);
   // aircraft warning lights and lamp glows
   const halo = world.halo = TX.halo(), pts = (arr, color, size, k) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); const m = new THREE.PointsMaterial({ map: halo, color: new THREE.Color(color).multiplyScalar(k), size, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }); const p = new THREE.Points(g, m); G.add(p); return p; };
   world.reds = pts(reds, '#ff2010', 7, 2); world.glows = pts(world.lamps, '#ffd9a6', 3.4, .9);
   const lt = new THREE.CanvasTexture(lc); lt.flipY = false; lt.colorSpace = THREE.NoColorSpace; const at2 = new THREE.CanvasTexture(ac); at2.flipY = false; at2.colorSpace = THREE.NoColorSpace; at2.anisotropy = 8; U.uMap2.value = at2; U.uLM.value = lt; U.uLMSize.value = SIZE; U.uNoise.value = TX.noise();
 
   /* ---------- queries ---------- */
-  world.height = (x, z, y) => { const e = ex.near(x, z); if (e && Math.abs(e.lat) <= hw + .3 && e.h > .02 && e.h <= y + .8) return e.h + .02; return world.onBlock(x, z) ? KERB : 0; };
+  world.height = (x, z, y) => { const u = world.hill.height(x, z); if (u !== null) return u; const e = ex.near(x, z); if (e && Math.abs(e.lat) <= hw + .3 && e.h > .02 && e.h <= y + .8) return e.h + .02; return world.onBlock(x, z) ? KERB : 0; };
   const cuts = (L, p) => { for (let i = 0; i < L.length; i++) if (Math.abs(p - L[i].p) < L[i].w / 2) return true; return false; };
   world.onBlock = (x, z) => !(cuts(XS, x) || cuts(ZS, z)) || z > 482 || z < -490 || Math.abs(x) > 510;
   world.group = G; world.ground = ground;

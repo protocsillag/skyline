@@ -70,6 +70,15 @@ export class Car {
     this.vp += ((this.ax * .0052 + this.gpv() - this.pitch) * 150 - this.vp * 13) * dt; this.pitch += this.vp * dt; this.vr += ((-this.az * .0058 - this.roll) * 130 - this.vr * 11) * dt; this.roll += this.vr * dt; this.vh += (-this.heave * 190 - this.vh * 12) * dt; this.heave = clamp(this.heave + this.vh * dt, -.09, .09);
   }
   gpv() { return 0; }
+  /** Across the bay every road and open space has a rail along its edge. */
+  hillside() {
+    const H = this.world.hill, c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    for (const [a, b] of [[2.28, -.86], [2.28, .86], [-2.28, -.86], [-2.28, .86]]) {
+      const x = this.x + a * c + b * s, z = this.z - a * s + b * c; if (z < 493) continue; const o = H.out(x, z); let nx = 0, nz = 0, d = 0;
+      if (o && o.d > 0) { nx = o.nx; nz = o.nz; d = o.d; } for (const q of H.holes) { const dx = x - q.x, dz = z - q.z, l = Math.hypot(dx, dz) || 1; if (l < q.r) { nx = dx / l; nz = dz / l; d = q.r - l; } }
+      if (d) { d = Math.min(d, 1.5); this.x += nx * d; this.z += nz * d; const v = this.impulse(x, z, nx, nz, .12, .22); if (v > .8) this.onHit?.(v, x, z, 'rail'); }
+    }
+  }
   /** Once per physics frame: follow the ground, then bounce off what is solid. */
   ground(dt) {
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), h = []; for (const [px, pz] of [[1.33, -.75], [1.33, .75], [-1.33, -.75], [-1.33, .75]]) h.push(this.world.height(this.x + px * c + pz * s, this.z - px * s + pz * c, this.y)); this.wh = h;
@@ -85,6 +94,7 @@ export class Car {
     const j = -(1 + e) * vn / eff(nx, nz); app(j, nx, nz); const tx = -nz, tz = nx, vt = vx * tx + vz * tz, jt = clamp(-vt / eff(tx, tz), -mu * j, mu * j); app(jt, tx, tz); return -vn;
   }
   collide() {
+    if (this.z > 470) this.hillside();
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), seen = new Set(), ex = this.world.ex, cor = [[2.28, -.86], [2.28, .86], [-2.28, -.86], [-2.28, .86]].map(([a, b]) => [this.x + a * c + b * s, this.z - a * s + b * c]);
     for (const [x, z] of cor) for (const b of this.world.near(x, z)) if (!seen.has(b)) { seen.add(b); if (this.y > b.top || this.y < b.base - 1) continue; const h = obb(this, b); if (h) { this.x += h.nx * h.d; this.z += h.nz * h.d; const v = this.impulse(h.px, h.pz, h.nx, h.nz); if (v > .8) this.onHit?.(v, h.px, h.pz, 'wall'); } }
     for (const [x, z] of cor) { const e = ex.near(x, z); if (!e || Math.min(e.s, ex.len - e.s) < 10) continue; const side = Math.sign(e.lat) || 1, on = Math.abs(this.y - e.h) < 1.0; let d = 0, k = 0;

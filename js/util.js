@@ -21,7 +21,7 @@ export function table(t, x) {
 
 /** Uniforms shared by every material in the world. */
 export const U = {
-  uLM: { value: null }, uMap2: { value: null }, uLMSize: { value: 1200 }, uLMK: { value: 1 },
+  uLM: { value: null }, uHill: { value: null }, uMap2: { value: null }, uLMSize: { value: 1200 }, uLMK: { value: 1 },
   uRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflY: { value: 0 }, uReflOn: { value: 0 },
   uWet: { value: 1 }, uTime: { value: 0 }, uNoise: { value: null }, uRain: { value: 0 },
   uCube: { value: null }, uCubeK: { value: 0 }, uGlow: { value: 1 },
@@ -62,7 +62,7 @@ export function patch(mat, { ground = false, deck = false, glow = false, car = f
       varying vec3 vWP; varying vec3 vWN; varying vec3 vOP; varying vec3 vON;
       ${glow ? 'varying float vGlow;' : ''} ${dent ? `varying float vDmg; uniform vec4 uCrack[3]; uniform float uMode, uGone[7];
       ${PANELS}` : ''}
-      uniform sampler2D uLM, uMap2, uRefl, uNoise; uniform samplerCube uCube; uniform mat4 uReflM;
+      uniform sampler2D uLM, uHill, uMap2, uRefl, uNoise; uniform samplerCube uCube; uniform mat4 uReflM;
       uniform float uLMSize, uLMK, uReflY, uReflOn, uWet, uTime, uRain, uCubeK, uGlow;
       ${atlas ? `uniform sampler2D uAtlas, uAtlasM; uniform float uCockpit, uBrake; ${fine ? 'uniform sampler2D uAtlasN; uniform mat3 normalMatrix;' : ''} float mGlass = 0., mRough = .5, mMetal = 0., mGlow = 0.;
       vec2 atlasUV(vec3 p, vec3 n) {
@@ -72,7 +72,8 @@ export function patch(mat, { ground = false, deck = false, glow = false, car = f
         return vec2((p.x + 2.45) / 4.8, (p.y + 1.45) / 4.8);
       }` : ''}
       vec3 streetLight(vec3 p, vec3 n) {
-        vec3 l = texture2D(uLM, (p.xz + n.xz * 2.5) / uLMSize + .5).rgb; l = l * l * 2.6;
+        vec2 q = p.xz + n.xz * 2.5; vec3 l = texture2D(uLM, vec2(q.x / uLMSize + .5, (q.y / uLMSize + .5) * .5)).rgb; l = l * l * 2.6; // the light map is twice as long as it is wide
+        if (p.z > 494.) { p.y -= texture2D(uHill, vec2(p.x / 1080. + .5, (p.z - 480.) / 1240.)).r; l *= smoothstep(-9., -2.5, p.y); p.y = clamp(p.y, 0., 9.9); }
         float up = p.y > 10. ? 0. : exp(-max(p.y - 1.5, 0.) * .17);
         l *= up * (.55 + .45 * abs(n.y)) * mix(1., .55 + .45 * smoothstep(0., 2.2, p.y), 1. - abs(n.y));
         if (p.y > 10.) l = vec3(.42, .30, .17) * exp(-abs(p.y - 12.5) * .35) * .7;
