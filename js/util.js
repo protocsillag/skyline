@@ -19,6 +19,12 @@ export function table(t, x) {
   return t[t.length - 1][1];
 }
 
+/** Some graphics cards turn a very bright or undefined pixel into "not a number", and the glow then smears that one pixel
+ * into a large black block. Every shader passes its result through this. It looks at the bits, because compilers drop isnan(). */
+export const CLEAN = `float clean1_(float v, float top) { uint b = floatBitsToUint(v); return (b & 0x7f800000u) == 0x7f800000u ? ((b & 0x807fffffu) == 0u ? top : 0.) : clamp(v, 0., top); }
+      vec3 clean_(vec3 c, float top) { return vec3(clean1_(c.r, top), clean1_(c.g, top), clean1_(c.b, top)); }
+`;
+
 /** Uniforms shared by every material in the world. */
 export const U = {
   uLM: { value: null }, uHill: { value: null }, uMap2: { value: null }, uLMSize: { value: 1200 }, uLMK: { value: 1 },
@@ -71,6 +77,7 @@ export function patch(mat, { ground = false, deck = false, glow = false, car = f
         if (a.y > a.z * .9 && !(p.y < .74 && a.x < .9 && abs(p.x) < 1.9)) return vec2((p.x + 2.45) / 4.8, (p.z + .95 + 2.9) / 4.8);
         return vec2((p.x + 2.45) / 4.8, (p.y + 1.45) / 4.8);
       }` : ''}
+      ${CLEAN}
       vec3 streetLight(vec3 p, vec3 n) {
         vec2 q = p.xz + n.xz * 2.5; vec3 l = texture2D(uLM, vec2(q.x / uLMSize + .5, (q.y / uLMSize + .5) * .5)).rgb; l = l * l * 2.6; // the light map is twice as long as it is wide
         if (p.z > 494.) { p.y -= texture2D(uHill, vec2(p.x / 1080. + .5, (p.z - 480.) / 1240.)).r; l *= smoothstep(-9., -2.5, p.y); p.y = clamp(p.y, 0., 9.9); }
@@ -132,7 +139,7 @@ export function patch(mat, { ground = false, deck = false, glow = false, car = f
           float st = mix(.085, .018, pud) * (1. - exp(-dist * .05)) + .004;
           float lod = mix(2.6, .5, pud);
           vec3 r = vec3(0.); float wsum = 0.;
-          for (int i = -4; i <= 4; i++) { float fi = float(i); float w = exp(-fi * fi * .11); r += min(textureLod(uRefl, ruv + vec2(0., fi * st * .30), lod).rgb, vec3(6.)) * w; wsum += w; }
+          for (int i = -4; i <= 4; i++) { float fi = float(i); float w = exp(-fi * fi * .11); r += clean_(textureLod(uRefl, ruv + vec2(0., fi * st * .30), lod).rgb, 6.) * w; wsum += w; }
           outgoingLight += r / wsum * k;
         } else outgoingLight += vec3(.030, .034, .052) * k * 1.5;
       }
@@ -140,9 +147,11 @@ export function patch(mat, { ground = false, deck = false, glow = false, car = f
     if (car) f = f.replace('#include <opaque_fragment>', `
       { vec3 V_ = normalize(cameraPosition - vWP); vec3 N_ = inverseTransformDirection(normal, viewMatrix);
         vec3 R_ = reflect(-V_, N_); float ct = clamp(dot(V_, N_), 0., 1.); float F_ = .055 + .62 * pow(1. - ct, 4.);
-        vec3 sharp = min(textureLod(uCube, R_, .6).rgb, vec3(5.)); vec3 soft = min(textureLod(uCube, R_, 1. + roughnessFactor * 7.).rgb, vec3(1.0));
+        vec3 sharp = clean_(textureLod(uCube, R_, .6).rgb, 5.); vec3 soft = clean_(textureLod(uCube, R_, 1. + roughnessFactor * 7.).rgb, 1.);
         outgoingLight += (sharp * F_ * step(roughnessFactor, .5) + soft * diffuseColor.rgb * metalnessFactor * 1.7) * uCubeK ${dent ? '* (uMode > .5 && uMode < 1.5 && uCockpit > .5 ? .12 : gl_FrontFacing ? 1. : 0.)' : ''}; }
       #include <opaque_fragment>`);
+    f = f.replace('vec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;', 'vec3 outgoingLight = clean_(totalDiffuse, 100.) + clean_(totalSpecular, 100.) + clean_(totalEmissiveRadiance, 100.);');
+    f = f.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = clean_(gl_FragColor.rgb, 200.);\n#include <tonemapping_fragment>');
     s.fragmentShader = f + extra;
   };
   return mat;
